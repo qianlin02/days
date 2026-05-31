@@ -1,0 +1,16 @@
+# Reasonix 配置
+.reasonix/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+
+# SQLite 数据库
+instance/timesheet.db
+
+# 虚拟环境
+venv/
+.venv/
+env/

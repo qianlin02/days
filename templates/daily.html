@@ -1,0 +1,350 @@
+{% extends "base.html" %}
+{% block title %}{{ date_str }} 时间表{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>📋 {{ date_str }}</h1>
+    <a href="{{ url_for('index') }}" class="back-link">← 返回列表</a>
+    {% if date_str == today %}
+        <span class="today-badge">今天</span>
+    {% endif %}
+</div>
+
+<div class="day-layout">
+    <div class="day-col-left">
+        <form method="post" class="timesheet-form" id="timesheetForm">
+            <div class="timesheet-table-wrap">
+                <table class="timesheet-table" id="timeTable">
+                    <thead>
+                        <tr>
+                            <th class="col-time">时间范围</th>
+                            <th class="col-content">做了什么</th>
+                            <th class="col-action"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="timeTableBody">
+                        {% for slot in slots %}
+                        <tr class="time-row" data-row-id="{{ slot.id }}">
+                            <td class="col-time">
+                                <span class="time-label">
+                                    {% if loop.first %}
+                                        <span class="start-time-fixed">00:00</span>
+                                        <input type="hidden" name="start_{{ slot.id }}" value="00:00">
+                                    {% else %}
+                                        <input type="time" name="start_{{ slot.id }}"
+                                               value="{{ '%02d:%02d'|format(slot.start_minute // 60, slot.start_minute % 60) }}"
+                                               class="time-input time-start" step="60">
+                                    {% endif %}
+                                    <span class="time-sep">~</span>
+                                    {% if loop.last %}
+                                        <span class="end-time end-time-last">24:00</span>
+                                    {% else %}
+                                        <input type="time" class="time-input time-end"
+                                               value="{{ '%02d:%02d'|format(slot.end_minute // 60, slot.end_minute % 60) }}"
+                                               step="60">
+                                    {% endif %}
+                                </span>
+                            </td>
+                            <td class="col-content">
+                                <input type="text" name="content_{{ slot.id }}" value="{{ slot.content }}"
+                                       placeholder="写点什么…" class="hour-input" autocomplete="off">
+                            </td>
+                            <td class="col-action">
+                                <button type="button" class="row-del" onclick="deleteRow(this)" title="删除此行">✕</button>
+                                <button type="button" class="row-insert" onclick="insertAfter(this)" title="在此行下方插入新时段">＋</button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="form-actions">
+                <button type="button" class="btn btn-secondary" onclick="addRow()">＋ 新增时段</button>
+                <button type="submit" class="btn">💾 保存</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="day-col-right">
+        <!-- ======= 财务记录 ======= -->
+        <div class="expense-section">
+            <h2 class="section-title">💰 今日支出</h2>
+
+            {% if expenses %}
+            <div class="expense-summary">
+                <div class="expense-total">
+                    总计：<strong>{{ "%.2f"|format(expense_total) }}</strong> 元
+                </div>
+                <div class="expense-categories">
+                    {% for cat in expense_categories %}
+                    <span class="expense-cat-tag">{{ cat.category }} {{ "%.2f"|format(cat.total) }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="expense-list">
+                {% for exp in expenses %}
+                <div class="expense-item">
+                    <div class="expense-item-left">
+                        <span class="expense-cat">{{ exp.category }}</span>
+                        <span class="expense-desc">{{ exp.description }}</span>
+                    </div>
+                    <div class="expense-item-right">
+                        <span class="expense-amount">{{ "%.2f"|format(exp.amount) }}</span>
+                        <form action="{{ url_for('delete_expense', date_str=date_str, expense_id=exp.id) }}"
+                              method="post" class="inline-form"
+                              onsubmit="return confirm('删除这笔记录？')">
+                            <button type="submit" class="expense-del">✕</button>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="expense-empty">
+                <p>还没有支出记录</p>
+            </div>
+            {% endif %}
+
+            <form action="{{ url_for('add_expense', date_str=date_str) }}" method="post" class="expense-form">
+                <div class="expense-form-row">
+                    <select name="category" class="expense-select" required>
+                        <option value="">分类</option>
+                        <option value="🍜 餐饮">🍜 餐饮</option>
+                        <option value="🚇 交通">🚇 交通</option>
+                        <option value="🛒 购物">🛒 购物</option>
+                        <option value="🎮 娱乐">🎮 娱乐</option>
+                        <option value="🏠 住房">🏠 住房</option>
+                        <option value="🧴 日用品">🧴 日用品</option>
+                        <option value="🏥 医疗">🏥 医疗</option>
+                        <option value="📚 教育">📚 教育</option>
+                        <option value="📱 通讯">📱 通讯</option>
+                        <option value="👔 服装">👔 服装</option>
+                        <option value="❓ 其他">❓ 其他</option>
+                    </select>
+                    <input type="number" step="0.01" min="0.01" name="amount" placeholder="金额" class="expense-amount-input" required>
+                    <input type="text" name="description" placeholder="买了什么…" class="expense-desc-input">
+                    <button type="submit" class="btn-expense-add">＋</button>
+                </div>
+            </form>
+        </div>
+
+        <div class="delete-section">
+            <form action="{{ url_for('delete_day', date_str=date_str) }}" method="post"
+                  onsubmit="return confirm('确定删除 {{ date_str }} 的全部记录（含支出）吗？')">
+                <button type="submit" class="btn btn-danger">🗑️ 删除这天记录</button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+let newCounter = 0;
+
+{% raw %}
+function insertAfter(btn) {
+    const tbody = document.getElementById('timeTableBody');
+    const currentRow = btn.closest('.time-row');
+
+    // 默认起始 = 当前行的终止时间
+    let defaultStart = '00:00';
+    const endEl = currentRow.querySelector('.time-end, .end-time');
+    if (endEl) {
+        defaultStart = endEl.tagName === 'INPUT' ? endEl.value : endEl.textContent.trim();
+    }
+
+    // 默认终止 = 下一行的起始时间（或 24:00）
+    let defaultEnd = '24:00';
+    let next = currentRow.nextElementSibling;
+    while (next && !next.classList.contains('time-row')) {
+        next = next.nextElementSibling;
+    }
+    if (next) {
+        const startEl = next.querySelector('.time-start, .start-time-fixed');
+        if (startEl) {
+            defaultEnd = startEl.tagName === 'INPUT' ? startEl.value : '00:00';
+        }
+    }
+
+    newCounter++;
+    const id = 'new_' + newCounter;
+
+    // 新建时段行
+    const newRow = document.createElement('tr');
+    newRow.className = 'time-row';
+    newRow.dataset.rowId = id;
+    newRow.innerHTML = `
+        <td class="col-time">
+            <span class="time-label">
+                <input type="time" name="start_${id}"
+                       value="${defaultStart}" class="time-input time-start" step="60">
+                <span class="time-sep">~</span>
+                <input type="time" class="time-input time-end"
+                       value="${defaultEnd}" step="60">
+            </span>
+        </td>
+        <td class="col-content">
+            <input type="text" name="content_${id}"
+                   placeholder="写点什么…" class="hour-input" autocomplete="off">
+        </td>
+        <td class="col-action">
+            <button type="button" class="row-del" onclick="deleteRow(this)" title="删除此行">✕</button>
+            <button type="button" class="row-insert" onclick="insertAfter(this)" title="在此行下方插入新时段">＋</button>
+        </td>
+    `;
+
+    // 在当前行之后插入新行
+    let refNode = currentRow.nextElementSibling;
+    while (refNode && !refNode.classList.contains('time-row')) {
+        refNode = refNode.nextElementSibling;
+    }
+    tbody.insertBefore(newRow, refNode);
+
+    // 如果当前行原来是最后一行（有 end-time-last），改为可编辑输入框
+    const oldLast = currentRow.querySelector('.end-time-last');
+    if (oldLast) {
+        const inp = document.createElement('input');
+        inp.type = 'time';
+        inp.className = 'time-input time-end';
+        inp.value = defaultStart;
+        inp.step = '60';
+        oldLast.replaceWith(inp);
+    }
+
+    updateEndTimes();
+    newRow.querySelector('.time-start').focus();
+}
+
+// addRow 保留作为快速追加到底部
+function addRow() {
+    const rows = document.querySelectorAll('#timeTableBody .time-row');
+    if (rows.length > 0) {
+        insertAfter(rows[rows.length - 1].querySelector('.row-insert'));
+    }
+}
+{% endraw %}
+
+function deleteRow(btn) {
+    if (!confirm('删除这个时段？')) return;
+    const tr = btn.closest('.time-row');
+
+    // 同时删除紧跟的插入触发器
+    const nextRow = tr.nextElementSibling;
+    if (nextRow && nextRow.classList.contains('insert-row')) {
+        nextRow.remove();
+    }
+
+    tr.remove();
+    const rows = document.querySelectorAll('#timeTableBody .time-row');
+    if (rows.length === 0) return;
+
+    // 新最后一行 → 24:00 只读
+    const lastRow = rows[rows.length - 1];
+    const endInput = lastRow.querySelector('.time-end');
+    if (endInput) {
+        const span = document.createElement('span');
+        span.className = 'end-time end-time-last';
+        span.textContent = '24:00';
+        endInput.replaceWith(span);
+    }
+
+    // 非最后一行 → 确保有 time-end 输入框
+    for (let i = 0; i < rows.length - 1; i++) {
+        const r = rows[i];
+        const endSpan = r.querySelector('.end-time');
+        if (endSpan && !endSpan.classList.contains('end-time-last')) {
+            const val = endSpan.textContent;
+            const inp = document.createElement('input');
+            inp.type = 'time';
+            inp.className = 'time-input time-end';
+            inp.value = val;
+            inp.step = '60';
+            endSpan.replaceWith(inp);
+        }
+    }
+
+    // 第一行 → 固定 00:00
+    const firstRow = rows[0];
+    if (!firstRow.querySelector('.start-time-fixed')) {
+        const startInput = firstRow.querySelector('.time-start');
+        if (startInput) {
+            const name = startInput.name;
+            const span = document.createElement('span');
+            span.className = 'start-time-fixed';
+            span.textContent = '00:00';
+            const hidden = document.createElement('input');
+            hidden.type = 'hidden';
+            hidden.name = name;
+            hidden.value = '00:00';
+            startInput.replaceWith(span);
+            span.after(hidden);
+        }
+    }
+
+    updateEndTimes();
+}
+
+function updateEndTimes() {
+    const rows = document.querySelectorAll('#timeTableBody .time-row');
+    rows.forEach((row, i) => {
+        let endMinute = 1440; // 24:00
+        if (i + 1 < rows.length) {
+            const nextRow = rows[i + 1];
+            const nextStart = nextRow.querySelector('.time-start') || nextRow.querySelector('.start-time-fixed');
+            if (nextStart) {
+                let val;
+                if (nextStart.tagName === 'INPUT') {
+                    val = nextStart.value;
+                } else {
+                    // span — find its hidden input
+                    const hidden = nextRow.querySelector('input[type="hidden"][name^="start_"]');
+                    val = hidden ? hidden.value : '00:00';
+                }
+                if (val) {
+                    const parts = val.split(':');
+                    endMinute = parseInt(parts[0]) * 60 + parseInt(parts[1]);
+                }
+            }
+        }
+        const h = Math.floor(endMinute / 60);
+        const m = endMinute % 60;
+        const endStr = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+
+        const endInput = row.querySelector('.time-end');
+        const endSpan = row.querySelector('.end-time');
+        if (endInput) {
+            endInput.value = endStr;
+        } else if (endSpan) {
+            endSpan.textContent = endStr;
+        }
+    });
+}
+
+// 编辑终止时间 → 同步到下一行的起始时间
+document.addEventListener('change', function(e) {
+    if (e.target.classList.contains('time-end')) {
+        // 跳过 insert-row，找下一个 time-row
+        let next = e.target.closest('.time-row').nextElementSibling;
+        while (next && !next.classList.contains('time-row')) {
+            next = next.nextElementSibling;
+        }
+        if (next) {
+            const nextStart = next.querySelector('.time-start');
+            if (nextStart) nextStart.value = e.target.value;
+        }
+        updateEndTimes();
+    }
+});
+
+// 编辑起始时间 → 刷新所有结束时间显示
+document.addEventListener('change', function(e) {
+    if (e.target.classList.contains('time-start')) {
+        updateEndTimes();
+    }
+});
+
+
+</script>
+
+{% endblock %}
